@@ -49,7 +49,7 @@ function editState(id, change) {
   persist();
 }
 function route() {
-  const value = location.hash.slice(1) || '/';
+  const value = location.hash.slice(1) || '/welcome';
   const [path, query = ''] = value.split('?');
   try {
     const [page, id] = path.split('/').filter(Boolean).map(decodeURIComponent);
@@ -116,7 +116,7 @@ function timeline() {
 }
 
 function recommendationNotice() {
-  if (recommendationState === 'loading') return '<p class="notice" role="status">正在为你筛选适合的活动……</p>';
+  if (recommendationState === 'loading') return '<p class="notice loading" role="status">正在为你筛选适合的活动……</p>';
   if (recommendationState === 'error') {
     return '<p class="notice is-error" role="status">' + esc(lastError || '推荐暂未更新。')
       + (result ? ' 当前显示上一次的结果。' : '')
@@ -147,7 +147,7 @@ function home() {
   const all = Array.from(activities.values());
   const history = all.filter((a) => a.archive);
   const upcoming = all.filter((a) => !a.archive);
-  if (catalogStatus === 'loading') list = '<p class="empty">正在加载活动…</p>';
+  if (catalogStatus === 'loading') list = '<p class="empty loading" role="status">正在加载活动…</p>';
   else if (catalogStatus === 'error') list = '<p class="empty">活动暂时无法加载。 <button type="button" class="text-button" data-action="load">重试</button></p>';
   else if (!profile) list = '<div class="empty intro"><p>完善个人档案，获取个性化推荐。</p><a class="button primary" href="#/profile">完善个人档案</a></div>';
   else {
@@ -178,11 +178,8 @@ function home() {
       + history.length + '</span></summary><div class="cards">'
       + history.map((a) => card(a)).join('') + '</div></details>';
   }
-  const dataLabel = officialData ? (all.some((a) => a.scope === '校外竞赛') ? '校园官网与竞赛平台' : '官网活动') : '演示活动';
-  const currentMode = result?.catalogVersion === catalogVersion && result?.recommendations.length ? result.mode : null;
-  const sample = dataLabel + (currentMode === 'deepseek' ? ' · DeepSeek 推荐' : currentMode === 'demo' ? ' · 模拟推荐' : '');
-  return '<div class="home-grid"><section><div class="section-title"><h1>为你推荐</h1><span class="sample-label">'
-    + sample + '</span></div>' + list + '</section>'
+  return '<div class="home-grid"><section class="recommendations"><div class="section-title"><h1>为你推荐</h1></div>'
+    + list + '</section>'
     + '<section class="schedule"><div class="section-title"><h2>近期日程</h2></div>' + timeline() + '</section></div>';
 }
 
@@ -295,16 +292,20 @@ function focusPage() {
 
 function render() {
   const r = route();
+  const previousPage = document.body.dataset.page;
+  document.body.dataset.page = r.page;
   for (const [id, page] of [['nav-favorites', 'favorites'], ['nav-profile', 'profile']]) {
     const el = document.getElementById(id);
     if (r.page === page) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   }
-  if (r.page === 'home') main.innerHTML = home();
+  if (r.page === 'welcome') {
+    if (previousPage !== 'welcome') main.replaceChildren(document.getElementById('welcome-template').content.cloneNode(true));
+  } else if (r.page === 'home') main.innerHTML = home();
   else if (r.page === 'favorites') main.innerHTML = favorites();
   else if (r.page === 'profile') main.innerHTML = profilePage();
   else if (r.page === 'focus') main.innerHTML = focusPage();
   else if (r.page === 'activity' || r.page === 'schedule') {
-    main.innerHTML = catalogStatus === 'loading' ? '<p class="quiet">正在加载活动…</p>'
+    main.innerHTML = catalogStatus === 'loading' ? '<p class="empty loading" role="status">正在加载活动…</p>'
       : detail(activities.get(r.id), r.page === 'schedule', r.from);
   } else main.innerHTML = '<section class="page">' + backLink('#/', '返回首页') + '<p class="empty">没有找到这个页面。</p></section>';
 }
