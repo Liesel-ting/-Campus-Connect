@@ -11,6 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const connect = require('./connect-api');
+const ingest = require('./connect-ingest');
+const { createAccounts } = require('./connect-accounts');
 
 const PORT = Number(process.env.PORT) || 3210;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -29,6 +31,7 @@ if (!fs.existsSync(DATA_FILE)) {
 const CONFIG_FILE = path.join(__dirname, 'config.json');
 const PENDING_DIR = path.join(DATA_DIR, 'pending');
 fs.mkdirSync(PENDING_DIR, { recursive: true });
+const accounts = createAccounts(process.env.CAMPUS_ACCOUNTS_DB || path.join(DATA_DIR, 'accounts.sqlite3'));
 
 let FILE_CONFIG = {};
 try {
@@ -1030,12 +1033,13 @@ function sendJSON(res, code, obj) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBody(req, maxBytes = 8 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     let data = '';
+    if (req.url.split('?')[0].endsWith('/growth')) req.setEncoding('utf8');
     req.on('data', (c) => {
       data += c;
-      if (data.length > 8 * 1024 * 1024) {
+      if (data.length > maxBytes) {
         reject(new Error('内容太大'));
         req.destroy();
       }
@@ -1083,6 +1087,12 @@ const server = http.createServer(async (req, res) => {
   const method = req.method || 'GET';
 
   try {
+    if (pathname === '/api/connect/account' || pathname.startsWith('/api/connect/account/')) {
+      return await accounts.handle(req, res, pathname, sendJSON, readBody);
+    }
+    if (pathname === '/api/connect/ingest/v1' && method === 'POST') {
+      return await ingest.handle(req, res, sendJSON, readBody);
+    }
     if (pathname === '/api/connect/activities' && method === 'GET') {
       try {
         return sendJSON(res, 200, {
@@ -1091,6 +1101,15 @@ const server = http.createServer(async (req, res) => {
         });
       } catch {
         return sendJSON(res, 503, { error: '暂时无法读取官网活动库，请检查本地 SQLite 文件。' });
+      }
+    }
+    if (pathname === '/api/connect/growth' && method === 'POST') {
+      if (!llmReady()) return sendJSON(res, 503, { error: '尚未配置 AI 服务' });
+      try {
+        const input = JSON.parse(await readBody(req, 600000));
+        return sendJSON(res, 200, await require('./connect-growth').analyze(input, llmConfig()));
+      } catch {
+        return sendJSON(res, 502, { error: 'AI 分析暂不可用' });
       }
     }
     if (pathname === '/api/connect/recommend' && method === 'POST') {
@@ -1432,4 +1451,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { findDates, extractActivity, toISODate, computeStatus };
+module.exports = { server, findDates, extractActivity, toISODate, computeStatus };

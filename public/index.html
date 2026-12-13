@@ -2,10 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#EEF4FA">
   <title>校讯通 · 发现你的下一步</title>
   <link rel="stylesheet" href="/connect.css">
+  <link rel="stylesheet" href="/growth.css">
+  <script defer src="/growth.js"></script>
   <script defer src="/connect.js"></script>
 </head>
 <body>
@@ -16,7 +18,9 @@
         <span class="brand-discovery" lang="en">CAMPUS · DISCOVERY</span>
       </a>
       <nav class="top-actions" aria-label="个人导航">
+        <a id="nav-sources" class="nav-icon" href="#/sources" aria-label="信息来源" title="信息来源"><span class="sources-icon" aria-hidden="true"></span></a>
         <a id="nav-favorites" class="nav-icon" href="#/favorites" aria-label="我的收藏" title="我的收藏"><span class="star" aria-hidden="true">☆</span></a>
+        <a id="nav-growth" class="nav-icon" href="#/growth" aria-label="成长档案" title="成长档案"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4m0 16h16M8 16v-3m5 3v-6m5 6V6"/></svg></a>
         <span class="nav-divider" aria-hidden="true"></span>
         <a id="nav-profile" class="nav-icon" href="#/profile" aria-label="个人档案" title="个人档案"><span class="avatar" aria-hidden="true"></span></a>
       </nav>
@@ -25,6 +29,11 @@
   <main class="shell" id="main" tabindex="-1">
     <p class="quiet" role="status">正在加载活动…</p>
   </main>
+  <nav class="mobile-tabs" aria-label="首页导航">
+    <a id="mobile-home" href="#/"><span class="tab-compass" aria-hidden="true"></span>发现</a>
+    <a id="mobile-schedule" href="#/my-schedule"><span class="tab-calendar" aria-hidden="true"></span>我的日程</a>
+    <a id="mobile-growth" href="#/growth"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4m0 16h16M8 16v-3m5 3v-6m5 6V6"/></svg>成长档案</a>
+  </nav>
   <template id="welcome-template">
     <section class="welcome" aria-labelledby="welcome-heading">
       <div class="welcome-copy">
