@@ -3,60 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#EEF4FA">
+  <meta name="theme-color" content="#F8F9FA">
   <title>校讯通 · 发现你的下一步</title>
-  <link rel="stylesheet" href="/connect.css">
-  <link rel="stylesheet" href="/growth.css">
-  <script defer src="/growth.js"></script>
-  <script defer src="/connect.js"></script>
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/campus-mark.svg?v=c93df4bc">
+  <link rel="stylesheet" href="/connect.css?v=261214network">
+  <link rel="stylesheet" href="/growth.css?v=261214final">
+  <script defer src="/growth.js?v=261214auth"></script>
+  <script defer src="/connect.js?v=261214transition"></script>
 </head>
 <body>
+  <button class="skip" type="button">跳至主要内容</button>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="#/" aria-label="校讯通，返回推荐首页">
-        <strong>校讯通</strong><span class="brand-tagline">发现你的下一步</span>
-        <span class="brand-discovery" lang="en">CAMPUS · DISCOVERY</span>
+      <a class="brand" href="#/welcome" aria-label="校讯通，返回封面">
+        <img class="brand-icon" src="/campus-mark.svg?v=c93df4bc" width="32" height="32" alt="">
+        <strong>校讯通</strong><span>/ 发现你的下一步</span>
       </a>
-      <nav class="top-actions" aria-label="个人导航">
-        <a id="nav-sources" class="nav-icon" href="#/sources" aria-label="信息来源" title="信息来源"><span class="sources-icon" aria-hidden="true"></span></a>
-        <a id="nav-favorites" class="nav-icon" href="#/favorites" aria-label="我的收藏" title="我的收藏"><span class="star" aria-hidden="true">☆</span></a>
-        <a id="nav-growth" class="nav-icon" href="#/growth" aria-label="成长档案" title="成长档案"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4m0 16h16M8 16v-3m5 3v-6m5 6V6"/></svg></a>
-        <span class="nav-divider" aria-hidden="true"></span>
-        <a id="nav-profile" class="nav-icon" href="#/profile" aria-label="个人档案" title="个人档案"><span class="avatar" aria-hidden="true"></span></a>
+      <nav class="top-actions" aria-label="网站导航">
+        <a id="nav-home" href="#/" aria-label="发现" data-tooltip="发现"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="m15.9 8.1-2.5 5.3-5.3 2.5 2.5-5.3Z"/></svg></a>
+        <a id="nav-schedule" href="#/my-schedule" aria-label="我的日程" data-tooltip="我的日程"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="1.7"/><path d="M8 2.8v4M16 2.8v4M4 10h16m-12 4h1m4 0h1m-6 3h1"/></svg></a>
+        <a id="nav-growth" href="#/growth" aria-label="成长档案" data-tooltip="成长档案"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 4v16h16M9 15v-4m5 4V5m5 10V8"/></svg></a>
+        <a id="nav-sources" href="#/sources" aria-label="信息来源" data-tooltip="信息来源"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="5" y="3.5" width="14" height="17" rx="1.5"/><path d="M9 8h6m-6 4h6m-6 4h6"/></svg></a>
+        <a id="nav-favorites" href="#/favorites" aria-label="我的收藏" data-tooltip="我的收藏"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="m12 2.7 3 6 6.5.9-4.8 4.7 1.2 6.6-5.9-3.1-5.9 3.1 1.2-6.6-4.8-4.7 6.5-.9Z"/></svg></a>
+        <a id="nav-profile" href="#/profile" aria-label="个人档案" data-tooltip="个人档案"><span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="8" r="3.8"/><path d="M5 20a7 7 0 0 1 14 0"/></svg></span></a>
       </nav>
     </div>
   </header>
   <main class="shell" id="main" tabindex="-1">
-    <p class="quiet" role="status">正在加载活动…</p>
+    <p class="quiet" role="status">正在加载…</p>
   </main>
-  <nav class="mobile-tabs" aria-label="首页导航">
-    <a id="mobile-home" href="#/"><span class="tab-compass" aria-hidden="true"></span>发现</a>
-    <a id="mobile-schedule" href="#/my-schedule"><span class="tab-calendar" aria-hidden="true"></span>我的日程</a>
-    <a id="mobile-growth" href="#/growth"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V4m0 16h16M8 16v-3m5 3v-6m5 6V6"/></svg>成长档案</a>
+  <nav class="mobile-tabs" aria-label="主导航">
+    <a id="mobile-home" href="#/" aria-label="发现"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="8.7"/><path d="m15.9 8.1-2.5 5.3-5.3 2.5 2.5-5.3Z"/></svg>发现</a>
+    <a id="mobile-schedule" href="#/my-schedule" aria-label="我的日程"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="1.7"/><path d="M8 2.8v4M16 2.8v4M4 10h16m-12 4h1m4 0h1m-6 3h1"/></svg>我的日程</a>
+    <a id="mobile-growth" href="#/growth" aria-label="成长档案"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M4 4v16h16M9 15v-4m5 4V5m5 10V8"/></svg>成长档案</a>
   </nav>
   <template id="welcome-template">
     <section class="welcome" aria-labelledby="welcome-heading">
-      <div class="welcome-copy">
-        <h1 id="welcome-heading">发现你的<br>下一步<span>。</span></h1>
-        <p>从兴趣、专业到未来方向，<br>为你发现更适合自己的竞赛与活动。</p>
-        <a class="button primary explore" href="#/">开始探索</a>
+      <div class="welcome-backdrop">
+        <img class="welcome-photo" src="/campus-atrium.jpg?v=62ee8daf" alt="" width="1800" height="2056" fetchpriority="high">
       </div>
-      <div class="welcome-visual" aria-hidden="true">
-        <div class="orbit orbit-outer"></div>
-        <div class="orbit orbit-inner"></div>
-        <div class="sphere"></div>
-        <div class="orbit orbit-tilted"></div>
-        <div class="welcome-glass welcome-recommendation">
-          <strong>为你推荐</strong><small>发现适合你的机会</small>
-        </div>
-        <div class="welcome-glass welcome-event">
-          <strong>日程提醒</strong><small>寻找属于你的平台</small>
-        </div>
-        <div class="welcome-glass welcome-match">AI 个性化匹配</div>
+      <div class="welcome-copy">
+        <h1 id="welcome-heading">发现你的<br>下一步。</h1>
+        <p>从兴趣、专业到未来方向，<br>为你发现更适合自己的竞赛与活动。</p>
+        <a class="button primary explore" href="#/">开始探索<svg class="explore-arrow" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8h10.75m-4-4 4 4-4 4"/></svg></a>
       </div>
     </section>
   </template>
-  <div id="announcement" class="sr-only" aria-live="polite"></div>
+  <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-title">
+    <button class="auth-icon auth-close" type="button" data-auth-close aria-label="关闭">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    </button>
+    <img class="auth-logo" src="/campus-mark.svg?v=c93df4bc" width="32" height="32" alt="">
+    <h2 id="auth-title">欢迎来到校讯通</h2>
+    <div class="auth-modes" role="group" aria-label="登录或注册">
+      <button type="button" data-auth-mode="login" aria-pressed="true">登录</button>
+      <button type="button" data-auth-mode="register" aria-pressed="false">注册</button>
+    </div>
+    <form id="login-form" method="post" novalidate>
+      <div class="auth-field">
+        <label for="auth-email">邮箱</label>
+        <input class="auth-input" id="auth-email" name="email" type="text" inputmode="email" autocomplete="username"
+          autocapitalize="none" spellcheck="false" placeholder="请输入邮箱" aria-errormessage="auth-error" required>
+      </div>
+      <div class="auth-field">
+        <label for="auth-password">密码</label>
+        <div class="auth-password">
+          <input class="auth-input" id="auth-password" name="password" type="password" autocomplete="current-password"
+            placeholder="请输入密码" aria-errormessage="auth-error" required>
+          <button type="button" class="auth-icon" data-reveal="password" aria-label="显示密码" aria-pressed="false" aria-controls="auth-password">
+            <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+              <circle cx="12" cy="12" r="3"/>
+              <path class="auth-slash" d="M3 3 21 21"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="auth-confirm" hidden>
+        <div class="auth-field">
+          <label for="auth-password-again">确认密码</label>
+          <div class="auth-password">
+            <input class="auth-input" id="auth-password-again" name="passwordAgain" type="password" autocomplete="new-password"
+              placeholder="请再次输入密码" aria-errormessage="auth-error" disabled>
+            <button type="button" class="auth-icon" data-reveal="passwordAgain" aria-label="显示确认密码" aria-pressed="false" aria-controls="auth-password-again">
+              <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+                <path class="auth-slash" d="M3 3 21 21"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <p id="auth-error" role="alert" hidden></p>
+      <button type="submit" class="auth-submit" aria-busy="false">登录</button>
+    </form>
+    <button type="button" class="auth-guest" data-auth-close>暂不登录</button>
+  </dialog>
+  <div id="announcement" class="toast" aria-live="polite"></div>
   <noscript>请启用 JavaScript，以使用校讯通。</noscript>
 </body>
 </html>

@@ -1,53 +1,197 @@
-.growth { max-width: 1024px; margin: auto; overflow-wrap: anywhere; }
-.growth .page-head { padding-bottom: 20px; border-bottom: 1px solid var(--border); }
-.g-grid { display: grid; grid-template-columns: minmax(0,54fr) minmax(0,46fr); gap: clamp(24px,4vw,56px); }
-.g-profile, .g-dialog { padding: clamp(14px,2vw,24px); border: 1px solid var(--border); border-radius: var(--radius-card); }
-.g-plot { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; margin-block: 16px; }
-.g-goals { display: grid; gap: 6px; }
-.g-goals button { min-height: 44px; border-color: transparent; }
-.g-chart { width: 100%; max-width: 388px; justify-self: center; color: var(--accent); }
-.g-chart text { font: 14px var(--font); fill: var(--ink); }
-.g-chart :is(polygon,line) { fill: none; stroke: var(--border); }
-.g-chart .g-target { stroke: var(--quiet); stroke-dasharray: 5 5; stroke-width: 1.5; }
-.g-chart .g-area { stroke: currentColor; stroke-width: 2; fill: var(--control-ring); }
-.g-dot { fill: currentColor; }
-.g-chart .g-hit { fill: transparent; cursor: pointer; }
-.g-legend, .g-legend span, .g-row, .g-file { display: flex; align-items: center; gap: 10px; }
-.g-legend { justify-content: center; gap: 18px; color: var(--quiet); font-size: 13px; }
-.g-legend span:first-child::before, .g-row::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--node); }
-.g-legend span:last-child::before { content: ""; width: 18px; border-top: 1px dashed currentColor; }
-#g-basis:not(:empty), .growth .notice { margin: 12px 0 0; font-size: 13px; }
-.g-row { width: 100%; padding: 20px 4px; border: none; border-bottom: 1px solid var(--border); background: transparent; font-size: 16px; font-weight: 600; transition: color var(--transition); }
-.g-row:hover { color: var(--accent); }
-.g-row b { margin-left: auto; font-size: 28px; font-variant-numeric: tabular-nums; }
-.button.g-plan { width: 100%; justify-content: flex-start; background: var(--selected); min-height: 54px; margin-top: 28px; }
-#g-panel .section-title { justify-content: space-between; }
-#g-panel article { border-bottom: 1px solid var(--hairline); padding-block: 16px; }
-#g-panel p { white-space: pre-wrap; margin-block: 10px; }
-.g-dialog { width: min(92vw,520px); color: var(--ink); background: var(--workspace-light); box-shadow: var(--glass-shadow); overflow-wrap: anywhere; }
-.g-dialog::backdrop { background: rgba(21,45,81,.25); }
-.g-dialog .form { gap: 14px; grid-template-columns: minmax(0,1fr); }
-.g-dialog input { max-width: 100%; }
-.g-dialog .notice:empty, .g-dialog #g-files:empty { display: none; }
-.g-dialog .actions { margin: 0; }
-.g-file { flex-wrap: wrap; margin-block: 8px; }
-.g-file summary { cursor: zoom-in; list-style: none; }
-.g-file img { max-width: 100%; max-height: 50vh; }
-.g-file summary img { width: 56px; height: 56px; object-fit: contain; }
-@media (max-width: 850px) {
-  .g-grid { grid-template-columns: minmax(0,1fr); gap: 8px; }
-  .g-row { padding-block: 10px; }
-  .button.g-plan { margin-top: 18px; }
-  .growth button, .g-dialog button { min-height: 44px; }
+/* The card's 1px border and padding define the shared title baseline. */
+.growth {overflow-wrap:anywhere}
+.g-grid {
+  --profile-inset:19px;
+  display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:27px; align-items:start;
 }
-@media (max-width: 480px) {
-  .g-profile { padding: 12px 8px; }
-  .g-chart text { font-weight: 550; }
-  .g-goals button { padding-inline: 7px; }
-  .g-legend { font-size: 12px; gap: 12px; }
-  .g-legend span { gap: 6px; }
+.g-profile.surface {padding:var(--profile-inset)}
+.g-profile,.g-records {min-width:0}
+.g-records {padding-top:calc(var(--profile-inset) + 1px)}
+.g-profile h2,.g-records h2,#g-panel h2 {
+  margin:0; color:var(--color-text-primary); font-size:15px; font-weight:500; line-height:22px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .g-area, .g-target, .g-dot { animation: g-enter 200ms ease-out; transform-origin: center; }
-  @keyframes g-enter { from { opacity: .45; transform: scale(.94); } }
+
+/* One segmented goal selector with a shared, interruptible selection surface. */
+.g-goals {
+  position:relative; isolation:isolate; display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
+  margin:16px 0 19px; padding:4px; background:#f0f3f6; border-radius:var(--radius-pill);
+}
+.g-goals::before {
+  content:""; position:absolute; z-index:-1; inset:4px auto 4px 4px; width:calc(25% - 2px);
+  background:var(--color-surface); border-radius:var(--radius-pill); box-shadow:var(--shadow-selected);
+  transition:transform 180ms var(--ease);
+}
+.g-goals:has(:nth-child(2)[aria-pressed=true])::before {transform:translateX(100%)}
+.g-goals:has(:nth-child(3)[aria-pressed=true])::before {transform:translateX(200%)}
+.g-goals:has(:nth-child(4)[aria-pressed=true])::before {transform:translateX(300%)}
+.g-goals .g-goal {
+  min-height:30px; min-width:0; padding:0 3px; border:0; background:none; border-radius:var(--radius-pill);
+  color:var(--quiet); font-size:11px; line-height:1.4; font-weight:400;
+}
+.g-goals .g-goal[aria-pressed=true] {color:var(--color-filter-text); font-weight:500}
+@supports not selector(:has(*)) {
+  .g-goals::before {display:none}
+  .g-goal[aria-pressed=true] {background:var(--color-surface); box-shadow:var(--shadow-selected)}
+}
+
+.g-radar {
+  --radar-grid:#dfe5ec; --radar-stroke:#8298b3; --radar-fill:#a3b5cc; --radar-reference:#a3adba;
+  position:relative; width:min(100%,252px); margin:auto;
+}
+.g-radar svg {display:block; width:100%; height:auto; overflow:visible}
+.g-radar .g-previous {position:absolute; inset:0; pointer-events:none}
+.g-radar text {font:400 14.5px var(--font); fill:var(--color-filter-text)}
+.g-radar :is(polygon,line) {fill:none; stroke:var(--radar-grid); stroke-width:1; vector-effect:non-scaling-stroke}
+.g-radar .g-target {stroke:var(--radar-reference); stroke-dasharray:3 4}
+.g-radar .g-area {
+  stroke:var(--radar-stroke); stroke-width:1.5; stroke-linejoin:round;
+  fill:var(--radar-fill); fill-opacity:.3;
+}
+.g-radar .g-dot {fill:var(--radar-stroke); stroke:var(--color-surface); stroke-width:1}
+.g-chart [data-node] {cursor:pointer; touch-action:manipulation}
+.g-chart .g-hit:focus-visible {outline:2px solid var(--color-accent-text); outline-offset:1px}
+.g-chart .g-hit:focus-visible text {text-decoration:underline}
+.g-legend,.g-legend span,.g-row,.g-confirm,.g-file {display:flex; align-items:center}
+.g-legend {
+  justify-content:center; flex-wrap:wrap; gap:6px 12px; margin-top:12px; color:var(--quiet);
+  font-size:10px; line-height:16px; font-weight:400;
+}
+.g-legend span {gap:4px}
+.g-legend span:first-child::before,.g-row::before {
+  content:""; flex:none; width:5px; height:5px; border-radius:50%; background:var(--color-accent);
+}
+.g-legend span:last-child::before {content:""; width:9px; border-top:1px dashed var(--color-accent)}
+#g-basis:not(:empty),.g-status:not(:empty) {margin-top:10px; text-align:center; font-size:12px}
+.g-status .notice,.g-content .notice {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+  background:none; padding:0; margin:0; font-size:12px;
+}
+.g-status .notice {justify-content:center}
+
+/* The record index sits directly on the page, outside the portrait surface. */
+.g-records h2 {margin-bottom:10px}
+.g-records .g-row {
+  width:100%; min-height:65px; gap:9px; padding:12px 2px;
+  border:0; border-bottom:1px solid var(--color-border); border-radius:0;
+  background:none; color:var(--color-text-primary); text-align:left; font-size:12px; font-weight:400;
+  transition:color var(--fast),background-color var(--fast),opacity var(--fast);
+}
+.g-row::before {width:6px; height:6px; background:#91a2b6}
+.g-row b {
+  margin-left:auto; color:#697c93; font:400 22px/1.2 var(--font);
+  font-variant-numeric:tabular-nums; text-align:right;
+}
+.g-row[aria-expanded=true]::before {background:var(--color-accent-text)}
+.g-records .g-row[aria-expanded=true] {font-weight:500; border-bottom-color:var(--color-accent)}
+.g-records .button.g-plan {
+  width:100%; min-height:42px; margin-top:21px; padding:11px 8px;
+  background:var(--color-ai-background); border:1px solid var(--color-ai-border);
+  color:var(--color-ai-text); font-size:11px; line-height:18px; font-weight:500; border-radius:7px;
+}
+.g-records .button.g-plan[aria-expanded=true] {background:var(--color-accent-hover); color:var(--color-filter-text)}
+
+/* Records, evidence, and diagnostic results. */
+#g-panel {
+  margin-top:24px; border-top:1px solid var(--color-border); padding:14px 0 0;
+  scroll-margin-block:18px 68px; font-size:13px; color:var(--color-text-primary);
+}
+#g-panel .section-title {display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 8px}
+#g-panel .text-button,.g-dialog .text-button {min-width:38px; min-height:36px; font-size:12px}
+#g-panel article {padding-block:15px; border-bottom:1px solid var(--color-divider)}
+#g-panel article:last-child {border-bottom:0}
+#g-panel article strong,#g-panel article a:not([download]) {font-size:14px; line-height:1.55; font-weight:500}
+#g-panel .g-completed,#g-panel .g-award,#g-panel .g-pending {display:grid; align-items:baseline; gap:14px}
+#g-panel .g-completed {grid-template-columns:94px minmax(0,1fr); font-size:14px}
+#g-panel .event-day {font-size:13px; font-weight:400; color:var(--color-accent-text); font-variant-numeric:tabular-nums}
+#g-panel .g-award,#g-panel .g-pending {grid-template-columns:minmax(0,1fr) auto}
+#g-panel p {white-space:pre-wrap; margin:6px 0 10px; line-height:1.75}
+#g-panel .g-confirm {gap:8px; flex-wrap:wrap}
+#g-panel .g-confirm p {margin:0 6px 0 0}
+#g-panel .g-confirm .button {min-width:62px}
+#g-panel .empty {padding-block:10px}
+#g-panel h3 {font-size:14px; font-weight:500; margin:18px 0 8px}
+#g-panel h3:first-child {margin-top:8px}
+#g-panel ul {padding-left:18px}
+#g-panel li+li {margin-top:6px}
+#g-panel article a,.g-file a {color:var(--color-accent-text); text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px}
+
+/* Native dialog manages focus trapping, Escape, and file controls. */
+body:has(.g-dialog[open]) {overflow:hidden}
+.g-dialog {
+  width:min(calc(100% - 32px),480px); max-height:88dvh; padding:24px;
+  border:1px solid var(--color-border-subtle); border-radius:var(--radius-dialog); background:var(--color-surface);
+  color:var(--color-text-primary); box-shadow:var(--shadow-dialog); overflow-wrap:anywhere;
+  overscroll-behavior:contain; font:400 13px/1.6 var(--font);
+}
+.g-dialog::backdrop {background:rgb(51 65 84 / .2)}
+.g-dialog:not([open]) {pointer-events:none}
+.g-dialog .form {display:grid; grid-template-columns:minmax(0,1fr); gap:16px}
+.g-dialog h2 {margin:0; font-size:16px; font-weight:500; line-height:1.5}
+.g-dialog .label {display:block; font-size:13px; font-weight:400; margin-bottom:6px}
+.g-dialog .form :is(input:not([type=checkbox]),textarea) {
+  width:100%; min-width:0; max-width:100%; padding:9px 11px; min-height:38px;
+  border:1px solid var(--color-border); border-radius:var(--radius-small); background:var(--color-surface-subtle);
+  color:var(--color-text-primary); font:inherit;
+}
+.g-dialog .form :is(input,textarea):focus {border-color:var(--color-accent); background:var(--color-surface)}
+.g-dialog .form textarea {display:block; min-height:100px; resize:vertical}
+.g-dialog .form .check {margin:0; display:flex; align-items:center; gap:8px}
+.g-dialog .check input {margin:0; width:16px; height:16px; accent-color:var(--color-accent-text)}
+.g-dialog .actions {display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap; margin:0}
+.g-dialog .actions .button {min-width:76px}
+.g-dialog .notice {margin:0}
+.g-dialog .notice:empty,#g-files:empty {display:none}
+.g-file {flex-wrap:wrap; gap:6px 12px; min-width:0; font-size:12px; padding:6px 0}
+.g-file a {min-width:0; overflow-wrap:anywhere; padding-block:8px}
+.g-file .text-button {margin-left:auto; color:var(--error)}
+.g-file details {max-width:100%}
+.g-file details[open] {width:100%}
+.g-file summary {list-style:none; width:fit-content; cursor:zoom-in}
+.g-file summary::-webkit-details-marker {display:none}
+.g-file details[open] summary {cursor:zoom-out}
+.g-file img {display:block; max-width:100%; max-height:48dvh; object-fit:contain}
+.g-file summary img {border-radius:var(--radius-small); background:var(--color-surface-subtle)}
+.g-file details>img {margin-top:10px}
+
+@media (hover:hover) and (pointer:fine) {
+  .g-records .g-row:hover {background:var(--color-accent-background)}
+  .g-records .g-row:hover b,.g-goals .g-goal:hover {color:var(--color-filter-text)}
+  .g-records .button.g-plan:enabled:hover {background:var(--color-accent-hover); color:var(--color-filter-text)}
+  .g-hit:hover text {text-decoration:underline}
+  .g-file a:hover,#g-panel article a:hover {color:var(--color-primary-button)}
+}
+@media (max-width:739px) {
+  .g-grid {grid-template-columns:minmax(0,1fr); gap:20px}
+  .g-records {padding:0}
+  .g-goals .g-goal {position:relative; min-height:36px; font-size:12px}
+  .g-goal::after {content:""; position:absolute; inset:-4px 0}
+  .g-legend {font-size:11px}
+  .g-records .g-row {min-height:56px; font-size:13px}
+  .g-records .button.g-plan {margin-top:16px; min-height:44px; font-size:12px}
+  #g-panel .g-pending {grid-template-columns:minmax(0,1fr)}
+  #g-panel .g-completed {grid-template-columns:83px minmax(0,1fr); gap:10px}
+  #g-panel .g-confirm p {width:100%}
+  #g-panel .button,#g-panel .text-button,.g-dialog .button,.g-dialog .text-button {min-height:44px; min-width:44px}
+  .g-dialog {padding:18px}
+  .g-dialog .form input[type=text],.g-dialog .form textarea {font-size:16px}
+}
+@media (max-width:360px) {
+  .g-grid {--profile-inset:14px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #g-panel.g-enter {animation:g-open 200ms var(--ease)}
+  @keyframes g-open {from {opacity:.4; transform:translateY(3px)}}
+  .g-dialog {
+    transition:opacity 210ms var(--ease),transform 210ms var(--ease),display 210ms allow-discrete,overlay 210ms allow-discrete;
+  }
+  .g-dialog::backdrop {transition:background-color 210ms var(--ease),display 210ms allow-discrete,overlay 210ms allow-discrete}
+  .g-dialog:not([open]) {opacity:0; transform:translateY(5px)}
+  .g-dialog:not([open])::backdrop {background:transparent}
+  @starting-style {
+    .g-dialog[open] {opacity:0; transform:translateY(5px)}
+    .g-dialog[open]::backdrop {background:transparent}
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .g-goals::before,.g-records .g-row {transition:none}
 }

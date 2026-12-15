@@ -33,14 +33,17 @@ function eligibility(activity, profile) {
 function candidatesFor(activities, profile, feedback) {
   const ignored = new Set(feedback.filter((f) => f.isIgnored).map((f) => f.activityId));
   const major = (profile.major || '').trim().replace(/专业$/, '');
+  const testMajor = major.normalize('NFKC').replace(/\((?:五年|新增)\)$/, '');
   return activities.filter((a) =>
     a.archive !== true &&
     !ignored.has(a.id) &&
     !(a.registrationDeadline && Date.parse(a.registrationDeadline) < Date.now()) &&
     !(a.eventEndTime && Date.parse(a.eventEndTime) < Date.now()) &&
     eligibility(a, profile) !== 'ineligible' &&
-    (!profile.majorOnly || (major && (a.fields.some((f) => major.includes(f) || f.includes(major))
-      || [a.title, a.description, a.eligibility, ...a.tags].some((text) => text && text.includes(major)))))
+    (!profile.majorOnly || (major && (a.testOnly
+      ? a.fields.includes(testMajor)
+      : a.fields.some((f) => major.includes(f) || f.includes(major))
+        || [a.title, a.description, a.eligibility, ...a.tags].some((text) => text && text.includes(major)))))
   );
 }
 

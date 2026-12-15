@@ -64,7 +64,9 @@ const growth = (() => {
   async function analyze(s,kind,force=false) {
     const plan = kind === 'plan';
     const ignored = Object.keys(userStates).filter(id=>stateOf(id).isIgnored);
-    const version = JSON.stringify([s.records.filter(r=>r.completed).length,s.awards.map(a=>a.updatedAt),profile,s.goal,plan && [catalogVersion,ignored,s.chart.data]]);
+    // Ignore the browser-only edit timestamp when restoring an account's analysis.
+    const cacheProfile = s.owner && profile ? {...profile, updatedAt:undefined} : profile;
+    const version = JSON.stringify([s.records.filter(r=>r.completed).length,s.awards.map(a=>a.updatedAt),cacheProfile,s.goal,plan && [catalogVersion,ignored,s.chart.data]]);
     if (!force && s[kind]?.version === version && (!plan || Date.now()-s[kind].started<3600000)) return;
     const job = s[kind] = { version, started:Date.now(), busy:true, data:s[kind]?.data };
     const slot = s.goal+'-'+kind;
@@ -94,28 +96,59 @@ const growth = (() => {
   }
   function status(job,kind) {
     if (!job || job.busy) return '<div class="notice loading" role="status">正在分析…</div>';
-    return job.error ? `<div class="notice is-error">${job.error}${job.data?'，显示上次结果':''} ${button('retry','重试',kind,'text-button')}</div>` : '';
+    return job.error ? `<div class="notice is-error" role="status">${job.error}${job.data?'，显示上次结果':''} ${button('retry','重试',kind,'text-button')}</div>` : '';
   }
 
 
-  function radar(s) {
-    const dims = s.chart?.data?.dimensions || fallback(s);
-    const point = (i,r) => [170+Math.sin(i*Math.PI/3)*r,130-Math.cos(i*Math.PI/3)*r];
+  function radar(dims) {
+    const point = (i,r) => [170+Math.sin(i*Math.PI/3)*r,140-Math.cos(i*Math.PI/3)*r];
     const polygon = (r,css='') => `<polygon class="${css}" points="${dims.map((d,i)=>point(i,typeof r==='number'?r:d[r])).join(' ')}"/>`;
     const names = dims.map(({name},i)=>{
-      const [x,y] = point(i,112);
-      return `<text x="${x}" y="${y+5}" text-anchor="${i%3===0?'middle':i<3?'start':'end'}">${esc(name)}</text>`;
+      const [x] = point(i,110);
+      const [,y] = point(i,i%3===0 ? 126 : 136);
+      const left = i%3===0 ? 132 : i<3 ? 264 : 0;
+      return `<g tabindex="0" role="button" aria-label="${esc(name)}" class="g-hit" data-node="${i}">
+        <rect x="${left}" y="${Math.max(0, Math.min(222,y-29))}" width="76" height="58" fill="transparent"/>
+        <text x="${x}" y="${y}" dominant-baseline="central" text-anchor="${i%3===0?'middle':i<3?'start':'end'}">${esc(name)}</text>
+      </g>`;
     }).join('');
-    const nodes = dims.map(({value,name},i)=>{
+    const nodes = dims.map(({value},i)=>{
       const [x,y] = point(i,value);
-      const [a,b] = point(i,Math.max(17,value));
-      return `<circle class="g-dot" cx="${x}" cy="${y}" r="4" data-node="${i}"/>
-        <circle tabindex="0" role="button" aria-label="${esc(name)}" class="g-hit" data-node="${i}" cx="${a}" cy="${b}" r="13"/>`;
+      return `<g data-node="${i}"><circle class="g-dot" cx="${x}" cy="${y}" r="3.2"/>
+        ${value>0 ? `<circle fill="transparent" cx="${x}" cy="${y}" r="12"/>` : ''}</g>`;
     }).join('');
-    return `<svg class="g-chart" viewBox="0 0 340 260" aria-label="能力画像">
-      ${[20,40,60,80,100].map(r=>polygon(r)).join('')}
-      ${dims.map((d,i)=>`<line x1="170" y1="130" x2="${point(i,100)[0]}" y2="${point(i,100)[1]}"/>`).join('')}
-      ${polygon('target','g-target')}${polygon('value','g-area')}${nodes}${names}</svg>`;
+    return `<svg class="g-chart" viewBox="0 0 340 280" role="group" aria-label="能力画像">
+      ${[25,50,75,100].map(r=>polygon(r)).join('')}
+      ${dims.map((d,i)=>`<line x1="170" y1="140" x2="${point(i,100)[0]}" y2="${point(i,100)[1]}"/>`).join('')}
+      <g class="g-traces">${polygon('target','g-target')}${polygon('value','g-area')}${nodes}${names}</g></svg>`;
+  }
+
+  // Goals can change all six axes. Cross-fade each contour with its own labels.
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let lastPicture = '';
+  function updateRadar(s) {
+    const plot = main.querySelector('.g-radar');
+    const dimensions = s.chart?.data?.dimensions || fallback(s);
+    const picture = radar(dimensions);
+    if (plot.firstElementChild && lastPicture === picture) return;
+    lastPicture = picture;
+    const previous = plot.querySelector('.g-chart');
+    const selected = previous?.querySelector('.g-hit:focus')?.dataset.node;
+    plot.innerHTML = picture;
+    main.querySelector('#g-basis').textContent = '';
+    if (selected !== undefined) plot.querySelector(`.g-hit[data-node="${selected}"]`).focus({preventScroll:true});
+    if (!previous || reducedMotion.matches || !plot.animate) return;
+    previous.classList.replace('g-chart','g-previous');
+    previous.setAttribute('aria-hidden','true');
+    previous.setAttribute('inert','');
+    previous.querySelectorAll('.g-hit').forEach(label=>{
+      label.removeAttribute('tabindex');
+      label.classList.remove('g-hit');
+    });
+    plot.append(previous);
+    const fade = previous.animate([{opacity:1},{opacity:0}],{duration:190,easing:'ease-out',fill:'forwards'});
+    fade.onfinish = () => previous.remove();
+    plot.querySelector('.g-chart .g-traces').animate([{opacity:0},{opacity:1}],{duration:280,easing:'ease-out'});
   }
   function explain(target) {
     const s = session;
@@ -144,7 +177,7 @@ const growth = (() => {
       if (!/^data:[^,]*;base64,/i.test(url)) return '';
       const img = /^data:image\/(png|jpeg|webp|gif);base64,/i.test(url);
       const href = img ? url : 'data:application/octet-stream;base64,'+url.slice(url.indexOf(',')+1);
-      return `<div class="g-file">${img?`<details><summary><img src="${esc(url)}" alt="预览"></summary><img src="${esc(url)}" alt="${esc(name)}"></details>`:''}
+      return `<div class="g-file">${img?`<details><summary><img src="${esc(url)}" alt="预览 ${esc(name)}" width="56" height="56"></summary><img loading="lazy" src="${esc(url)}" alt="${esc(name)}"></details>`:''}
        <a href="${esc(href)}" download="${esc(name)}">${esc(name)}</a>${editing?button('remove','移除',i,'text-button'):''}</div>`;
     }).join('');
   }
@@ -152,25 +185,68 @@ const growth = (() => {
     const i = s.panel;
     if (i < 0) return '';
     const body = i===3 ? diagnosis(s) : lists[i].map((r,index)=>{
-      if (i===0) return `<article><time class="event-day">${date(r.time)}</time>　${esc(r.title)}</article>`;
-      if (i===1) return `<article><strong>${esc(r.title)}</strong><p>${esc(r.note)}</p>${fileList(r.files)}${button('edit','编辑',index,'text-button')}</article>`;
-      return `<article><strong>${esc(r.title)}</strong><div class="quiet">${date(r.eventEndTime)}</div>
-        <p>是否已完成本次活动？</p>${button('yes','是',r.id)} ${button('no','不是',r.id)}</article>`;
+      if (i===0) return `<article class="g-completed"><time class="event-day">${date(r.time)}</time><span>${esc(r.title)}</span></article>`;
+      if (i===1) return `<article class="g-award"><div><strong>${esc(r.title)}</strong>${r.note?`<p>${esc(r.note)}</p>`:''}${fileList(r.files)}</div>${button('edit','编辑',index,'text-button')}</article>`;
+      return `<article class="g-pending"><div><strong>${esc(r.title)}</strong><div class="quiet">${date(r.eventEndTime)}</div></div>
+        <div class="g-confirm"><p>是否已完成本次活动？</p>${button('yes','是',r.id,'button primary')} ${button('no','不是',r.id)}</div></article>`;
     }).join('');
-    return `<section class="activity-panel" id="g-panel"><div class="section-title"><h2>${labels[i]}</h2>${button('close','关闭','','text-button')}</div>
-      ${i===1?button('new','新增获奖记录'):''}${body||'<p class="empty">暂无记录</p>'}</section>`;
+    return `<section class="activity-panel" id="g-panel" aria-labelledby="g-title" data-panel="${i}"><div class="section-title"><h2 id="g-title">${labels[i]}</h2>${button('close','关闭','','text-button')}</div>
+      <div class="g-content">${i===1?button('new','新增获奖记录'):''}${body||'<p class="empty">暂无记录</p>'}</div></section>`;
   }
   function draw(s) {
     if (!active(s)) return;
     const lists = [completed(s),s.awards,pending(s)];
-    main.innerHTML = `<section class="growth"><div class="page-head"><h1>成长档案</h1></div>
-      ${catalogStatus==='error'?'<div class="notice is-error">日程读取失败 <button class="text-button" data-action="load">重试</button></div>':''}
-      <div class="g-grid"><section class="g-profile"><h2>能力画像</h2>
-      <div class="g-plot"><div class="g-goals">${Object.keys(defaults).map(g=>`<button class="chip" data-growth="goal" data-key="${g}" aria-pressed="${g===s.goal}">${g}</button>`).join('')}</div>
-      ${radar(s)}</div><div class="g-legend"><span>已有经历覆盖</span><span>阶段目标参考</span></div>
-      <div id="g-basis" class="quiet" aria-live="polite"></div>${status(s.chart,'chart')}</section>
-      <div>${lists.map((list,i)=>button('panel',`${labels[i]}<b>${String(list.length).padStart(2,'0')}</b>`,i,'g-row')).join('')}
-      ${button('panel','AI 诊断下一阶段锻炼能力',3,'button g-plan')}</div></div>${detail(s,lists)}</section>`;
+    if (!main.querySelector('.growth')) {
+      main.innerHTML = `<section class="growth"><div class="page-head"><h1>成长档案</h1></div>
+      <div class="g-catalog"></div>
+      <div class="g-grid"><section class="g-profile surface"><h2>能力画像</h2>
+      <div class="g-goals" role="group" aria-label="发展目标">${Object.keys(defaults).map(g=>button('goal',g,g,'g-goal')).join('')}</div>
+      <div class="g-radar"></div><div class="g-legend"><span>已有经历覆盖</span><span>阶段目标参考</span></div>
+      <div id="g-basis" class="quiet" aria-live="polite"></div><div class="g-status"></div></section>
+      <section class="g-records"><h2>成长记录</h2><div>${lists.map((_,i)=>button('panel',`${labels[i]}<b></b>`,i,'g-row')).join('')}
+      ${button('panel','AI 诊断下一阶段锻炼能力',3,'button g-plan')}</div></section></div></section>`;
+    }
+    const catalog = main.querySelector('.g-catalog');
+    catalog.innerHTML = catalogStatus==='error' ? '<div role="alert" class="notice is-error">日程读取失败 <button class="text-button" data-action="load">重试</button></div>' : '';
+    main.querySelectorAll('.g-goal').forEach(el => el.setAttribute('aria-pressed',String(el.dataset.key===s.goal)));
+    updateRadar(s);
+    const feedback = main.querySelector('.g-status');
+    const message = status(s.chart,'chart');
+    if (feedback.innerHTML !== message) {
+      const retrying = feedback.contains(document.activeElement);
+      feedback.innerHTML = message;
+      if (retrying) main.querySelector('.g-goal[aria-pressed=true]').focus({preventScroll:true});
+    }
+    main.querySelectorAll('.g-row b').forEach((el,i) => {
+      const count = String(lists[i].length);
+      if (el.textContent !== count) {
+        if (el.textContent && !reducedMotion.matches) el.animate?.([{opacity:.35},{opacity:1}],{duration:210,easing:'ease-out'});
+        el.textContent = count;
+      }
+    });
+    main.querySelectorAll('[data-growth=panel]').forEach(el => {
+      el.setAttribute('aria-expanded', String(+el.dataset.key === s.panel));
+      if (+el.dataset.key === s.panel) el.setAttribute('aria-controls','g-panel');
+      else el.removeAttribute('aria-controls');
+    });
+
+    // Analysis can resolve while a file preview is open. Keep untouched records mounted.
+    const panel = main.querySelector('#g-panel');
+    if (s.panel<0) { panel?.remove(); return; }
+    const unchanged = panel?.dataset.panel===String(s.panel);
+    const version = s.panel===2 ? JSON.stringify(lists[2].map(a=>[a.id,a.title,a.eventEndTime])) : String(s.version);
+    if (s.panel!==3 && unchanged && panel.dataset.version===version) return;
+    const focused = panel?.contains(document.activeElement) ? document.activeElement : null;
+    panel?.remove();
+    main.querySelector('.growth').insertAdjacentHTML('beforeend',detail(s,lists));
+    const next = main.querySelector('#g-panel');
+    next.dataset.version = version;
+    if (!unchanged) next.classList.add('g-enter');
+    if (focused) {
+      const link = focused.hash && Array.from(next.querySelectorAll('a')).find(a=>a.hash===focused.hash);
+      const chosen = focused.dataset.id && Array.from(next.querySelectorAll('[data-id]')).find(el=>el.dataset.id===focused.dataset.id);
+      (link || chosen?.closest('article').querySelector('a') || next.querySelector('[data-growth=close]')).focus({preventScroll:true});
+    }
   }
   async function open() {
     if (!accountReady || catalogStatus==='loading') {
@@ -239,14 +315,18 @@ const growth = (() => {
   }
 
   function edit(s,activity,index=-1) {
+    // A new edit can begin while the previous dialog is fading out.
+    document.querySelectorAll('.g-dialog:not([open])').forEach(el=>el.remove());
     const old = s.awards[index];
     const files = [...(old?.files || [])];
     const box = dialog = document.createElement('dialog');
+    const opener = document.activeElement;
     box.className='g-dialog';
-    box.innerHTML=`<form class="form"><h2>${activity?esc(activity.title):old?'编辑获奖记录':'新增获奖记录'}</h2>
+    box.setAttribute('aria-labelledby','g-heading');
+    box.innerHTML=`<form class="form"><h2 id="g-heading">${activity?esc(activity.title):old?'编辑获奖记录':'新增获奖记录'}</h2>
       ${activity?'':labeled('活动或奖项名称',`<input type="text" name="title" maxlength="120" value="${esc(old?.title)}">`)}
       ${labeled(activity?'文字记录':'获奖情况',`<textarea name="note" maxlength="3000">${esc(old?.note)}</textarea>`)}
-      ${labeled('图片或附件','<input type="file" multiple>')}<div id="g-files"></div>
+      ${labeled('图片或附件（合计不超过 5 MB）','<input type="file" name="attachments" multiple>')}<div id="g-files" aria-live="polite"></div>
       ${activity?'<label class="check"><input type="checkbox" name="award">同时添加为获奖记录</label>':''}
       <div class="notice is-error" role="alert"></div><div class="actions"><button class="button primary">保存</button>
       ${button('cancel','取消')}</div></form>`;
@@ -273,10 +353,24 @@ const growth = (() => {
       if (s.saving) return;
       const {growth,key} = e.target.dataset;
       if (growth==='cancel') box.close();
-      if (growth==='remove') { files.splice(+key,1); refresh(); }
+      if (growth==='remove') {
+        files.splice(+key,1);
+        refresh();
+        (box.querySelectorAll('[data-growth=remove]')[Math.min(+key,files.length-1)] || picker).focus();
+      }
     };
     box.oncancel=e=>{ if (s.saving) e.preventDefault(); };
-    box.onclose=()=>{ box.remove(); if (dialog===box) dialog=null; };
+    box.onclose=()=>{
+      const closing = box.getAnimations?.() || [];
+      if (closing.length) Promise.allSettled(closing.map(animation=>animation.finished)).then(()=>box.remove());
+      else box.remove();
+      if (dialog!==box) return;
+      dialog=null;
+      if (!active(s)) return;
+      const replacement = Array.from(main.querySelectorAll('[data-growth]')).find(el =>
+        el.dataset.growth===opener.dataset.growth && el.dataset.key===opener.dataset.key);
+      (replacement || main.querySelector('[data-growth=close]'))?.focus();
+    };
     form.onsubmit=async e=>{
       e.preventDefault();
       if (submit.disabled || s.saving) return;
@@ -285,15 +379,18 @@ const growth = (() => {
       const note = fields.get('note').trim();
       const award = !activity || fields.has('award');
       if (award && !note && !files.length) {
+        form.elements.note.focus();
         error.textContent='请填写获奖情况或上传证明材料。';
         return;
       }
+      submit.textContent='保存中…';
       submit.disabled=picker.disabled=true;
       try {
         await save(s,activity,true,note,files,award?{title:title||files[0]?.name||note.slice(0,30),activityId:activity?.id||old?.activityId}:null,index);
         box.close();
+        if (active(s)) announce('记录已保存。');
       } catch (err) { error.textContent=err.message; }
-      finally { submit.disabled=picker.disabled=false; }
+      finally { submit.disabled=picker.disabled=false; submit.textContent='保存'; }
     };
     box.showModal();
   }
@@ -302,7 +399,8 @@ const growth = (() => {
     if (e.target.matches('.g-hit') && ['Enter',' '].includes(e.key)) { e.preventDefault(); explain(e.target); }
   });
   for (const type of ['focusin','pointerover','click']) document.addEventListener(type,e=>{
-    if (e.target.matches('.g-chart [data-node]')) explain(e.target);
+    const node = e.target.closest?.('.g-chart [data-node]');
+    if (node) explain(node);
   });
   document.addEventListener('click',async e=>{
     const btn = e.target.closest('#main [data-growth]');
@@ -317,11 +415,18 @@ const growth = (() => {
         s.chart=s.plan=null;
         analyze(s,'chart');
         return;
-      case 'close': s.panel=-1; draw(s); return;
+      case 'close': {
+        const index=s.panel;
+        s.panel=-1;
+        draw(s);
+        main.querySelector('[data-growth=panel][data-key="'+index+'"]')?.focus();
+        return;
+      }
       case 'panel':
         s.panel=+key;
         if (s.panel===3 && !s.chart.busy) analyze(s,'plan',Boolean(s.plan?.error));
         draw(s);
+        main.querySelector('[data-growth=close]').focus({preventScroll:true});
         main.querySelector('#g-panel').scrollIntoView({block:'nearest'});
         return;
       case 'retry': return analyze(s,key,true);

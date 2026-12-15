@@ -1,6 +1,6 @@
 'use strict';
 
-const { createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } = require('node:crypto');
+const { argon2, createHash, createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } = require('node:crypto');
 const { promisify } = require('node:util');
 const { DatabaseSync } = require('node:sqlite');
 const { profileInput } = require('./connect-api');
@@ -10,12 +10,59 @@ const cookieName = 'campus_session';
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
 const token = () => randomBytes(32).toString('hex');
-const defaultData = () => ({ profile: null, userStates: {} });
+const defaultData = () => ({ profile: null, userStates: {}, result: null });
 const validActivityId = (id) => typeof id === 'string' && /^[\p{L}\p{N}_.:-]{1,120}$/u.test(id) && !Object.hasOwn(Object.prototype, id);
 const object = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const validHandle = (value) => typeof value === 'string' && /^[\p{L}\p{N}_-]{3,24}$/u.test(value.trim().normalize('NFC'));
 const validPassword = (value) => typeof value === 'string' && value.length >= 10 && value.length <= 128;
-const derivePassword = (password, salt) => promisify(scrypt)(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+const deriveScrypt = promisify(scrypt);
+const deriveArgon = typeof argon2 === 'function' ? promisify(argon2) : null;
+const passwordAlgorithm = deriveArgon ? 'argon2id' : 'scrypt';
+const resultLimit = 128 * 1024;
+
+// Keep the parameters for each stored algorithm stable across Node upgrades.
+function derivePassword(password, salt, algorithm) {
+  if (algorithm === 'argon2id' && deriveArgon) {
+    return deriveArgon('argon2id', {
+      message: Buffer.from(password), nonce: Buffer.from(salt, 'hex'),
+      memory: 32768, passes: 3, parallelism: 1, tagLength: 32,
+    });
+  }
+  if (algorithm === 'scrypt') return deriveScrypt(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  throw new Error('暂时无法验证此账号，请稍后重试。');
+}
+
+function normalizedEmail(value) {
+  if (typeof value !== 'string') return '';
+  const email = value.trim().toLowerCase();
+  const [name, domain, extra] = email.split('@');
+  if (!name || !domain || extra !== undefined || email.length > 254 || name.length > 64) return '';
+  if (!/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/.test(name) || name.startsWith('.') || name.endsWith('.') || name.includes('..')) return '';
+  const labels = domain.split('.');
+  if (labels.length < 2 || !labels.every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part))) return '';
+  return email;
+}
+
+// Only persist the bounded, per-profile recommendation snapshot returned by connect-api.
+function validResult(value) {
+  const text = (s, max) => typeof s === 'string' && s.length <= max;
+  const directions = (items) => Array.isArray(items) && items.length <= 8 && items.every(s => text(s, 45));
+  if (!object(value) || !Number.isSafeInteger(value.profileVersion) || value.profileVersion < 1 ||
+      !text(value.catalogVersion, 128) || !['demo', 'deepseek'].includes(value.mode) ||
+      !directions(value.focusDirections) || !object(value.activityIdsByDirection) ||
+      !Array.isArray(value.recommendations) || value.recommendations.length > 12) return false;
+  const groups = Object.entries(value.activityIdsByDirection);
+  if (groups.length > 8 || !groups.every(([key, ids]) =>
+    value.focusDirections.includes(key) && Array.isArray(ids) && ids.every(validActivityId))) return false;
+  if (value.generatedAt !== undefined && !text(value.generatedAt, 40)) return false;
+  if (value.emptyReason !== undefined && !text(value.emptyReason, 64)) return false;
+  return value.recommendations.every(row =>
+    object(row) && validActivityId(row.activityId) && directions(row.matchedDirections) &&
+    (row.rank === undefined || Number.isSafeInteger(row.rank)) &&
+    (row.reason === undefined || text(row.reason, 500)) && (row.notes === undefined || text(row.notes, 500)) &&
+    (row.eligibilityStatus === undefined || text(row.eligibilityStatus, 32)) &&
+    (row.topicTags === undefined || directions(row.topicTags)));
+}
 
 function tencentSms(env) {
   const { SMS_SECRET_ID: id, SMS_SECRET_KEY: key, SMS_APP_ID: app, SMS_SIGN_NAME: sign, SMS_TEMPLATE_ID: template } = env;
@@ -66,7 +113,8 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
   let db;
   let passwordJobs = 0;
   const otpSecret = randomBytes(32);
-  const baseCookie = 'Path=/; HttpOnly; SameSite=Lax' + (env.CAMPUS_SECURE_COOKIES === '1' ? '; Secure' : '');
+  const secure = env.CAMPUS_SECURE_COOKIES === '1' || env.NODE_ENV === 'production';
+  const baseCookie = 'Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '');
   const codeHash = (phone, code) => hmac(otpSecret, phone + ':' + code);
   function store() {
     if (db) return db;
@@ -82,11 +130,30 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
       CREATE TABLE IF NOT EXISTS codes (phone TEXT PRIMARY KEY, hash BLOB NOT NULL, until INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS sms_log (phone TEXT NOT NULL, ip TEXT NOT NULL, time INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS sms_time ON sms_log(time);`);
+    // A nullable address keeps existing handle-only and SMS accounts signable.
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      if (!database.prepare('PRAGMA table_info(accounts)').all().some(c => c.name === 'email')) {
+        database.exec('ALTER TABLE accounts ADD COLUMN email TEXT COLLATE NOCASE');
+      }
+      database.exec('CREATE UNIQUE INDEX IF NOT EXISTS account_email ON accounts(email COLLATE NOCASE) WHERE email IS NOT NULL');
+      if (!database.prepare('PRAGMA table_info(accounts)').all().some(c => c.name === 'nickname')) {
+        database.exec('ALTER TABLE accounts ADD COLUMN nickname TEXT');
+      }
+      if (!database.prepare('PRAGMA table_info(passwords)').all().some(c => c.name === 'algorithm')) {
+        database.exec("ALTER TABLE passwords ADD COLUMN algorithm TEXT NOT NULL DEFAULT 'scrypt'");
+      }
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      database.close();
+      throw error;
+    }
     db = database;
     return db;
   }
   function publicAccount(row) {
-    return { id: row.id, handle: row.handle, avatar: row.avatar, phone: row.phone.startsWith('+86') ? row.phone.replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : null };
+    return { id: row.id, email: row.email, handle: row.handle, nickname: row.nickname, avatar: row.avatar, phone: row.phone.startsWith('+86') ? row.phone.replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : null };
   }
   function readData(row) { return { ...defaultData(), ...JSON.parse(row.data) }; }
   function session(req) {
@@ -116,16 +183,23 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
     }
     if (method !== 'POST' || !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请使用校讯通页面操作。' });
     let input;
-    try { input = JSON.parse(await read(req, route.endsWith('/growth') ? 24000000 : 180000)); }
+    req.setEncoding?.('utf8');
+    const limit = route.endsWith('/growth') ? 24000000 : route.endsWith('/data') ? 180000 + resultLimit : 180000;
+    try { input = JSON.parse(await read(req, limit)); }
     catch { return send(res, 400, { error: '数据内容或尺寸不符合要求。' }); }
     if (!object(input)) return send(res, 400, { error: '请求格式有误。' });
 
     if (route === '/api/connect/account/password-login' || route === '/api/connect/account/register') {
       const registering = route.endsWith('/register');
-      if (!validHandle(input.handle) || !validPassword(input.password)) {
-        return send(res, 400, { error: registering ? '请输入有效的账号 ID 和 10–128 位密码。' : '账号 ID 或密码不正确。' });
+      const byEmail = Object.hasOwn(input, 'email');
+      const email = byEmail ? normalizedEmail(input.email) : null;
+      const invalidLogin = byEmail ? '邮箱或密码不正确。' : '账号 ID 或密码不正确。';
+      if (byEmail && !email) return send(res, 400, { error: '请输入有效的邮箱地址。' });
+      if ((!byEmail && !validHandle(input.handle)) || !validPassword(input.password)) {
+        const error = byEmail ? '密码需为 10–128 位。' : '请输入有效的账号 ID 和 10–128 位密码。';
+        return send(res, 400, { error: registering ? error : invalidLogin });
       }
-      const handle = input.handle.trim().normalize('NFC');
+      const identity = email || input.handle.trim().normalize('NFC');
       const database = store();
       const now = Date.now();
       const ip = clientIp(req);
@@ -137,22 +211,29 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
       try {
         if (registering) {
           const salt = randomBytes(16).toString('hex');
-          const hash = await derivePassword(input.password, salt);
-          if (database.prepare('SELECT id FROM accounts WHERE handle=?').get(handle)) return send(res, 409, { error: '这个 ID 已被使用。' });
+          const hash = await derivePassword(input.password, salt, passwordAlgorithm);
           const id = randomBytes(16).toString('hex');
-          database.exec('BEGIN');
+          const handle = byEmail ? 'campus_' + randomBytes(8).toString('hex') : identity;
+          database.exec('BEGIN IMMEDIATE');
           try {
-            database.prepare('INSERT INTO accounts(id,phone,handle) VALUES(?,?,?)').run(id, 'id:' + id, handle);
-            database.prepare('INSERT INTO passwords VALUES(?,?,?)').run(id, salt, hash);
+            const inserted = database.prepare('INSERT INTO accounts(id,phone,handle,email) VALUES(?,?,?,?) ON CONFLICT DO NOTHING')
+              .run(id, 'id:' + id, handle, email);
+            if (!inserted.changes) {
+              database.exec('ROLLBACK');
+              return send(res, 409, { error: byEmail ? '这个邮箱已注册。' : '这个 ID 已被使用。' });
+            }
+            database.prepare('INSERT INTO passwords(account_id,salt,hash,algorithm) VALUES(?,?,?,?)')
+              .run(id, salt, hash, passwordAlgorithm);
             database.exec('COMMIT');
           } catch (error) { database.exec('ROLLBACK'); throw error; }
           return send(res, 201, startSession(database.prepare('SELECT * FROM accounts WHERE id=?').get(id), req, res));
         }
-        const credential = database.prepare('SELECT a.id, p.salt, p.hash FROM accounts a JOIN passwords p ON p.account_id=a.id WHERE a.handle=?').get(handle);
-        const hash = await derivePassword(input.password, credential?.salt || '00000000000000000000000000000000');
-        if (!credential || !timingSafeEqual(hash, Buffer.from(credential.hash))) return send(res, 401, { error: '账号 ID 或密码不正确。' });
-        const row = database.prepare('SELECT * FROM accounts WHERE id=? AND handle=?').get(credential.id, handle);
-        if (!row) return send(res, 401, { error: '账号 ID 或密码不正确。' });
+        const match = byEmail ? 'a.email=? COLLATE NOCASE' : 'a.handle=?';
+        const credential = database.prepare('SELECT a.id, p.salt, p.hash, p.algorithm FROM accounts a JOIN passwords p ON p.account_id=a.id WHERE ' + match).get(identity);
+        const hash = await derivePassword(input.password, credential?.salt || '00000000000000000000000000000000', credential?.algorithm || passwordAlgorithm);
+        if (!credential || !timingSafeEqual(hash, Buffer.from(credential.hash))) return send(res, 401, { error: invalidLogin });
+        const row = database.prepare('SELECT * FROM accounts a WHERE a.id=? AND ' + match).get(credential.id, identity);
+        if (!row) return send(res, 401, { error: invalidLogin });
         return send(res, 200, startSession(row, req, res));
       } finally { passwordJobs--; }
     }
@@ -194,9 +275,12 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
 
     const row = session(req);
     if (!row) return send(res, 401, { error: '请登录后再操作。' });
+    // owner is a guard against a stale tab, never the source of authorization.
+    if ((route.endsWith('/growth') || Object.hasOwn(input, 'owner')) && input.owner !== row.id) {
+      return send(res, 403, { error: '账号已更换，请刷新页面。' });
+    }
     const database = store();
     if (route === '/api/connect/account/growth') {
-      if (input.owner !== row.id) return send(res, 403, { error: '账号已更换，请刷新页面。' });
       if (input.slot) {
         if (!/^(就业|考研|保研|出国)-(chart|plan)$/.test(input.slot)) return send(res, 400, {});
         if (input.value && JSON.stringify(input.value).length < 30000) {
@@ -222,18 +306,43 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
       return send(res, 200, { ok: true });
     }
     if (route === '/api/connect/account/settings') {
-      if (!validHandle(input.handle)) return send(res, 400, { error: '账号 ID 需为 3–24 个字母、汉字、数字、下划线或连字符。' });
-      const handle = input.handle.trim().normalize('NFC');
+      let handle = row.handle;
+      let nickname = row.nickname;
+      if (Object.hasOwn(input, 'handle')) {
+        if (!validHandle(input.handle)) return send(res, 400, { error: '账号 ID 需为 3–24 个字母、汉字、数字、下划线或连字符。' });
+        handle = input.handle.trim().normalize('NFC');
+      }
+      if (Object.hasOwn(input, 'nickname')) {
+        const value = typeof input.nickname === 'string' ? input.nickname.trim().normalize('NFC') : null;
+        if (value === null || [...value].length > 32 || /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u.test(value)) {
+          return send(res, 400, { error: '请输入不超过 32 个字符的单行昵称。' });
+        }
+        nickname = value || null;
+      }
       const avatar = Object.hasOwn(input, 'avatar') ? avatarValue(input.avatar) : row.avatar;
       if (avatar === undefined) return send(res, 400, { error: '头像格式无效或文件过大。' });
       if (database.prepare('SELECT id FROM accounts WHERE handle=? AND id<>?').get(handle, row.id)) return send(res, 409, { error: '这个 ID 已被使用。' });
-      database.prepare('UPDATE accounts SET handle=?,avatar=? WHERE id=?').run(handle, avatar, row.id);
-      return send(res, 200, { account: publicAccount({ ...row, handle, avatar }) });
+      database.prepare('UPDATE accounts SET handle=?,nickname=?,avatar=? WHERE id=?').run(handle, nickname, avatar, row.id);
+      return send(res, 200, { account: publicAccount({ ...row, handle, nickname, avatar }) });
     }
     if (route === '/api/connect/account/data') {
       const data = readData(row);
-      if (object(input.profile) && (!input.import || !data.profile)) {
+      const updatingProfile = object(input.profile) && (!input.import || !data.profile);
+      if (updatingProfile) {
         data.profile = { ...profileInput(input.profile), version: (data.profile?.version || 0) + 1 };
+        data.result = null;
+      }
+      if (Object.hasOwn(input, 'result') && (!input.import || updatingProfile)) {
+        const result = input.result;
+        if (result === null) data.result = null;
+        else {
+          if (Buffer.byteLength(JSON.stringify(result)) > resultLimit) return send(res, 413, { error: '推荐结果过大。' });
+          if (!validResult(result)) return send(res, 400, { error: '推荐结果格式错误。' });
+          // A combined offline save can carry a client-side revision. Do not
+          // resurrect an old recommendation that arrives after a profile change.
+          const version = updatingProfile ? input.profile.version ?? data.profile.version : data.profile?.version;
+          if (result.profileVersion === version) data.result = { ...result, profileVersion: data.profile.version };
+        }
       }
       if (object(input.userStates)) {
         for (const [id, state] of Object.entries(input.userStates).slice(0, 500)) {
@@ -242,14 +351,15 @@ function createAccounts(filename, { env = process.env, sendCode = tencentSms(env
             : { ...data.userStates[id], ...stateValue(state) };
         }
       }
-      const value = JSON.stringify(data);
-      if (value.length > 135000) return send(res, 413, { error: '账号保存的数据超出容量。' });
-      database.prepare('UPDATE accounts SET data=? WHERE id=?').run(value, row.id);
+      if (JSON.stringify({ profile: data.profile, userStates: data.userStates }).length > 135000) {
+        return send(res, 413, { error: '账号保存的数据超出容量。' });
+      }
+      database.prepare('UPDATE accounts SET data=? WHERE id=?').run(JSON.stringify(data), row.id);
       return send(res, 200, { data });
     }
     return send(res, 404, { error: '接口不存在。' });
   }
-  return { handle };
+  return { handle, close() { db?.close(); db = undefined; } };
 }
 
 module.exports = { createAccounts };

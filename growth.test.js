@@ -30,15 +30,17 @@ async function run() {
     const counts=async expected=>assert.deepEqual(await page.locator('.g-row b').allTextContents(),expected);
     await page.route('**/api/connect/growth',route=>route.fulfill({status:503,json:{error:'尚未配置 AI 服务'}}));
     await page.goto(base+'/#/');
+    await click('#auth-dialog .auth-guest');
+    await page.waitForSelector('#auth-dialog',{state:'hidden'});
     await page.evaluate(()=>localStorage.setItem('campus-connect:v1',JSON.stringify({userStates:{expired:{isScheduled:true},career:{isScheduled:true}}})));
     await page.reload();
     await click('#nav-growth');
     await page.waitForSelector('.g-chart');
-    await counts(['00','00','01']);
-    for (const w of [1280,390,320]) {
+    await counts(['0','0','1']);
+    for (const w of [1280,768,390,320]) {
       await page.setViewportSize({width:w,height:844});
-      assert.equal(await page.locator('#mobile-growth').isVisible(),w<740);
-      assert.equal(await page.locator('#nav-growth').isVisible(),w>740);
+      assert.equal(await page.locator('#mobile-growth').isVisible(),w<844);
+      assert.equal(await page.locator('#nav-growth').isVisible(),w>=844);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.g-chart text')].every(t=>t.getBBox().x>=0 && t.getBBox().x+t.getBBox().width<=340)));
     }
@@ -46,7 +48,7 @@ async function run() {
     await panel(3);
     await act('yes');
     await act('cancel');
-    await counts(['00','00','01']);
+    await counts(['0','0','1']);
     await act('yes');
     await page.check('dialog [name=award]');
     await click('dialog .primary');
@@ -56,17 +58,17 @@ async function run() {
     await act('remove');
     await page.setInputFiles('dialog input[type=file]',{name:'项目.txt',mimeType:'text/plain',buffer:Buffer.from('测试')});
     await click('dialog .primary');
-    await page.waitForSelector('dialog',{state:'detached'});
-    await counts(['01','01','00']);
+    await page.waitForSelector('.g-dialog',{state:'detached'});
+    await counts(['1','1','0']);
     await page.reload();
     await page.waitForSelector('.g-chart');
-    await counts(['01','01','00']);
+    await counts(['1','1','0']);
     await panel(2);
     assert.equal(await page.locator('[download]').count(),1);
     await act('edit');
     await page.fill('dialog textarea','修改');
     await click('dialog .primary');
-    await page.waitForSelector('dialog',{state:'detached'});
+    await page.waitForSelector('.g-dialog',{state:'detached'});
     await panel(1);
     assert.ok(!(await page.locator('#g-panel').innerText()).includes('一等奖'));
     await act('close');
@@ -83,13 +85,13 @@ async function run() {
     await post('data',{userStates:{expired:{isScheduled:true}}});
     await page.reload();
     await page.waitForSelector('.g-chart');
-    await counts(['00','00','01']);
+    await counts(['0','0','1']);
     await panel(3);
     await act('no');
-    await page.waitForFunction(()=>document.querySelectorAll('.g-row b')[2]?.innerText==='00');
+    await page.waitForFunction(()=>document.querySelectorAll('.g-row b')[2]?.innerText==='0');
     await page.reload();
     await page.waitForSelector('.g-chart');
-    await counts(['00','00','00']);
+    await counts(['0','0','0']);
     assert.equal((await post('growth',{owner,version:0,content:{records:[],awards:[]}})).status(),409);
     await post('logout',{});
     const other=await register('growth002');
@@ -134,10 +136,11 @@ async function run() {
       if (opportunities(live,{},new Set()).length) {
         await click('#g-panel article a');
         await click('.back');
+        const scheduledId = await page.locator('#g-panel [data-action=schedule]').first().getAttribute('data-id');
         await click('#g-panel [data-action=schedule]');
         await page.waitForSelector('#g-panel [data-action=schedule]:disabled');
         await click('#mobile-schedule');
-        await page.waitForSelector('.timeline');
+        await page.waitForSelector('.month-group a[href="#/schedule/'+encodeURIComponent(scheduledId)+'?from=my-schedule"]');
       } else await page.getByText(/暂无合适活动/).waitFor();
       console.log('Official catalog and simulated AI checks passed');
     }

@@ -2,6 +2,7 @@
 
 const { timingSafeEqual } = require('node:crypto');
 const { configuredDatabase } = require('./connect-catalog');
+const { isWithdrawnNotice } = require('./connect-curation');
 
 function authorized(header, token) {
   if (!token || !header?.startsWith('Bearer ')) return false;
@@ -104,6 +105,7 @@ function ingest(filename, items) {
         event_end=excluded.event_end,location=excluded.location,organizer=excluded.organizer`);
     const counts = { newNotices: 0, knownNotices: 0, newActivities: 0, existingActivities: 0 };
     for (const item of items) {
+      if (isWithdrawnNotice(item.title, item.url)) continue;
       addSource.run(item.source, item.provider);
       const sourceId = findSource.get(item.source, item.provider).id;
       const inserted = addArticle.run(item.url, item.title, item.publishedAt);

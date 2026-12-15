@@ -4,6 +4,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { getActivities: demoActivities } = require('./connect-data');
+const { getTestCompetitions } = require('./connect-test-competitions');
+const { isWithdrawnNotice } = require('./connect-curation');
 const { activityTopics, confirmedTopicTags } = require('./connect-topics');
 
 const settingPath = path.join(__dirname, 'data', 'connect-catalog.json');
@@ -153,7 +155,8 @@ function readOfficial(databasePath) {
     if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'activity_requirements' AND type = 'table'").get()) {
       for (const row of db.prepare('SELECT activity_id,evidence FROM activity_requirements').all()) evidence.set(row.activity_id, JSON.parse(row.evidence));
     }
-    const activities = rows.filter((row) => row.ingested_source || (row.source_name && officialUrl(row.original_url)))
+    const activities = rows.filter((row) => !isWithdrawnNotice(row.title, row.original_url)
+      && (row.ingested_source || (row.source_name && officialUrl(row.original_url))))
       .map((row) => activityFrom({ ...row, source_name: row.ingested_source || row.source_name },
         changes.get(row.id) || [], evidence.get(row.id) || {}));
     activities.sort((a, b) => Number(a.archive) - Number(b.archive) ||
@@ -167,7 +170,8 @@ function readOfficial(databasePath) {
 function getCatalog() {
   const filename = configuredDatabase();
   const catalog = filename ? readOfficial(filename) : { activities: demoActivities(), sources: [], dataMode: 'demo' };
-  const activities = catalog.activities.map((activity) => {
+  const entries = [...catalog.activities, ...getTestCompetitions()];
+  const activities = entries.map((activity) => {
     const tagged = { ...activity, focusTopics: activityTopics(activity) };
     return { ...tagged, displayTopics: confirmedTopicTags(tagged, [...tagged.focusTopics, ...tagged.tags]) };
   });
